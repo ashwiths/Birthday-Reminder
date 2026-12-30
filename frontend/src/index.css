@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: "Montserrat", sans-serif;
+  }
+}
+
+.font-logo {
+  font-family: "Unbounded", sans-serif;
+}
+
+.font-display {
+  font-family: "Anton", sans-serif;
+}
+
+.hero-canvas {
+  background: radial-gradient(circle at 50% 42%, #FAF7F4 0%, #F3EEEA 60%, #EFEAE5 100%);
+}
+
+@keyframes confetti-float-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--dot-rot, 0deg)) scale(1);
+    opacity: 1;
+  }
+  33% {
+    transform: translate3d(6px, -12px, 0) rotate(calc(var(--dot-rot, 0deg) + 26deg)) scale(1.1);
+    opacity: 0.92;
+  }
+  66% {
+    transform: translate3d(-5px, -4px, 0) rotate(calc(var(--dot-rot, 0deg) - 18deg)) scale(0.94);
+    opacity: 1;
+  }
+}
+
+@keyframes confetti-float-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--dot-rot, 0deg)) scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(-8px, -14px, 0) rotate(calc(var(--dot-rot, 0deg) - 32deg)) scale(1.12);
+    opacity: 0.9;
+  }
+}
+
+@keyframes confetti-float-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--dot-rot, 0deg)) scale(1);
+    opacity: 1;
+  }
+  38% {
+    transform: translate3d(7px, 8px, 0) rotate(calc(var(--dot-rot, 0deg) + 34deg)) scale(0.93);
+    opacity: 0.92;
+  }
+  74% {
+    transform: translate3d(-6px, -10px, 0) rotate(calc(var(--dot-rot, 0deg) - 16deg)) scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes crumb-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--dot-rot, 0deg));
+  }
+  50% {
+    transform: translate3d(var(--dx, 3px), var(--dy, -7px), 0)
+      rotate(calc(var(--dot-rot, 0deg) + var(--dr, 20deg)));
+  }
+}
+
+.confetti-dot-a {
+  animation: confetti-float-a var(--dur, 4.2s) ease-in-out var(--delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.confetti-dot-b {
+  animation: confetti-float-b var(--dur, 4.8s) ease-in-out var(--delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.confetti-dot-c {
+  animation: confetti-float-c var(--dur, 5.2s) ease-in-out var(--delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.crumb-float {
+  animation: crumb-drift var(--dur, 4.6s) ease-in-out var(--delay, 0s) infinite;
+  will-change: transform;
+}
+
+@keyframes quote-fade {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-quote-in {
+  animation: quote-fade 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti-dot-a,
+  .confetti-dot-b,
+  .confetti-dot-c,
+  .crumb-float,
+  .animate-quote-in {
+    animation: none;
+  }
+}

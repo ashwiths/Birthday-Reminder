@@ -1,0 +1,24 @@
+# Environment variables & secrets
+.env
+backend/.env
+frontend/.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+backend/.venv/
+
+# SQLite database
+backend/instance/*.db
+backend/instance/*.sqlite3
+
+# Node / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
