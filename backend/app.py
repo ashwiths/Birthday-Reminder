@@ -5,6 +5,8 @@ from flask_cors import CORS
 from config import Config
 from database import init_db
 from routes.auth_routes import auth_bp
+from routes.birthday_routes import birthday_bp
+from routes.payment_routes import payment_bp
 from scheduler import init_scheduler
 
 app = Flask(__name__)
@@ -19,6 +21,8 @@ init_db()
 init_scheduler(app)
 
 app.register_blueprint(auth_bp)
+app.register_blueprint(birthday_bp)
+app.register_blueprint(payment_bp)
 
 
 @app.route("/")

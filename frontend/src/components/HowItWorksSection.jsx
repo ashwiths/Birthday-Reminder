@@ -6,7 +6,7 @@ const STEPS = [
     tag: "Account",
     title: "Login or Sign Up",
     description:
-      "Create your free account with Email or Continue with Google to unlock 4 free birthday reminders.",
+      "Create your free account with Email or Continue with Google to unlock 1 free birthday reminder.",
     action: "Go to Login",
     to: "/login",
   },
@@ -173,10 +173,10 @@ function HowItWorksSection() {
 
             <div className="shrink-0 rounded-2xl border border-white/15 bg-white/8 px-4 py-3 text-left sm:text-right">
               <div className="font-display text-[30px] leading-none text-[#F91001]">
-                4 FREE
+                1 FREE
               </div>
               <div className="mt-1 text-[11px] font-bold uppercase tracking-[0.05em] text-white/75">
-                Reminders Included
+                Reminder Included
               </div>
             </div>
           </div>
@@ -206,7 +206,7 @@ function HowItWorksSection() {
             Ready to celebrate?
           </p>
           <p className="mt-0.5 text-[13px] font-medium text-[#3F3F3F]">
-            Start free with 4 reminders — upgrade anytime after that.
+            Start free with 1 reminder — upgrade anytime after that.
           </p>
         </div>
 

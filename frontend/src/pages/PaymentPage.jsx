@@ -1,9 +1,14 @@
+import Navbar from "../components/Navbar.jsx";
+import PricingSection from "../components/PricingSection.jsx";
+
 function PaymentPage() {
   return (
-    <section>
-      <h1 className="text-2xl font-semibold">Step 7: Payment Page (After 4 Free Reminders)</h1>
-      <p className="mt-2 text-gray-600">Placeholder page.</p>
-    </section>
+    <div className="min-h-screen w-full bg-[#f8f6f3] text-[#0A0A0A] flex flex-col">
+      <Navbar />
+      <main className="flex-1 flex flex-col">
+        <PricingSection standalone />
+      </main>
+    </div>
   );
 }
 

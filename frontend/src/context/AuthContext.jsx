@@ -77,6 +77,15 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateUser = (nextUser) => {
+    if (!nextUser) return;
+    const activeToken = token || getStoredToken();
+    if (activeToken) {
+      saveSession(activeToken, nextUser);
+    }
+    setUser(nextUser);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -87,6 +96,7 @@ export function AuthProvider({ children }) {
         signup,
         loginWithGoogle,
         logout,
+        updateUser,
       }}
     >
       {children}

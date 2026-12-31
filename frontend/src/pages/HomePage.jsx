@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
 import HowItWorksSection from "../components/HowItWorksSection.jsx";
+import PricingSection from "../components/PricingSection.jsx";
 import CompanySection from "../components/CompanySection.jsx";
 import birthdayCake from "../assets/birthday-cake.png";
 
@@ -274,7 +275,10 @@ function HomePage() {
       {/* Page 2: How It Works & How To Get It Done */}
       <HowItWorksSection />
 
-      {/* Page 3: AAA isolutions Company Section with Rotating Quotes */}
+      {/* Page 3: Simple Yearly Pricing */}
+      <PricingSection />
+
+      {/* Page 4: AAA isolutions Company Section with Rotating Quotes */}
       <CompanySection />
     </div>
   );

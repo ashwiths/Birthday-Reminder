@@ -27,7 +27,7 @@ const QUOTES = [
 const HIGHLIGHTS = [
   "Independent Utility",
   "Zero Third-Party Trackers",
-  "4 Free Reminders",
+  "1 Free Reminder",
 ];
 
 const SECTION_DOTS = [
@@ -319,7 +319,7 @@ function CompanySection() {
 
       {/* Bottom Footer Bar */}
       <footer className="relative z-10 max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-[#0A0A0A]/10">
-        <div className="flex items-center gap-2.5 text-[13px] font-bold text-[#0A0A0A]">
+        <div className="flex flex-wrap items-center gap-2.5 text-[13px] font-bold text-[#0A0A0A]">
           <span className="h-[6px] w-[6px] rounded-full bg-[#F91001]" />
           <a
             href="https://www.savee.space/"
@@ -331,6 +331,19 @@ function CompanySection() {
           </a>
           <span className="text-[#0A0A0A]/35">&middot;</span>
           <span className="font-medium text-[#525252]">Birthday Reminder</span>
+          <span className="text-[#0A0A0A]/35">&middot;</span>
+          <a
+            href="https://ashil.space"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Visit ashil.space"
+            className="group font-medium text-[#525252] hover:text-[#F91001] transition-colors"
+          >
+            Developed by{" "}
+            <span className="font-bold text-[#0A0A0A] group-hover:text-[#F91001] transition-colors">
+              INFANT ASHIL A
+            </span>
+          </a>
         </div>
 
         <nav className="flex flex-wrap items-center gap-5 text-[12px] font-extrabold uppercase tracking-[0.04em] text-[#0A0A0A]">

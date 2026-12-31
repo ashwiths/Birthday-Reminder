@@ -19,7 +19,12 @@ class Config:
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
     # Freemium settings
-    FREE_LIMIT = int(os.getenv("FREE_LIMIT", "4"))
+    FREE_LIMIT = int(os.getenv("FREE_LIMIT", "1"))
+    TESTING_UNLIMITED_PLAN = os.getenv("TESTING_UNLIMITED_PLAN", "True").lower() in (
+        "true",
+        "1",
+        "yes",
+    )
 
     # Database
     _db_path = Path(os.getenv("DATABASE_PATH", "instance/birthday.db"))

@@ -23,12 +23,36 @@ def serialize_user(row):
         "email": row["email"],
         "reminders_sent": int(row["reminders_sent"] or 0),
         "is_paid": bool(row["is_paid"]),
+        "plan": row["plan"] if "plan" in keys and row["plan"] else "free",
+        "max_birthdays": (
+            int(row["max_birthdays"])
+            if "max_birthdays" in keys and row["max_birthdays"] is not None
+            else Config.FREE_LIMIT
+        ),
+        "plan_expires_at": row["plan_expires_at"] if "plan_expires_at" in keys else None,
         "avatar_url": row["avatar_url"] if "avatar_url" in keys and row["avatar_url"] else "",
         "auth_provider": (
             row["auth_provider"] if "auth_provider" in keys and row["auth_provider"] else "local"
         ),
         "created_at": row["created_at"],
     }
+
+
+def build_plan_expiry_iso(days=365):
+    """Return a UTC ISO-8601 timestamp string `days` from now."""
+    return (
+        (datetime.now(timezone.utc) + timedelta(days=days))
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def _get_initial_plan_defaults():
+    """Return default (plan, max_birthdays, is_paid, plan_expires_at) for new accounts."""
+    if Config.TESTING_UNLIMITED_PLAN:
+        return "unlimited", -1, 1, build_plan_expiry_iso(365)
+    return "free", Config.FREE_LIMIT, 0, None
 
 
 def create_access_token(user_id):
@@ -99,12 +123,16 @@ def signup_user(username, email, password):
         if existing:
             return {"error": "Email/Username already taken."}, 409
 
+        plan, max_birthdays, is_paid, plan_expires_at = _get_initial_plan_defaults()
         cursor = conn.execute(
             """
-            INSERT INTO users (username, email, password_hash, auth_provider)
-            VALUES (?, ?, ?, 'local')
+            INSERT INTO users (
+                username, email, password_hash, is_paid,
+                plan, max_birthdays, plan_expires_at, auth_provider
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'local')
             """,
-            (username, email, password_hash),
+            (username, email, password_hash, is_paid, plan, max_birthdays, plan_expires_at),
         )
         conn.commit()
         user_row = conn.execute(
@@ -210,15 +238,26 @@ def authenticate_google_user(credential):
             unique_username = _build_unique_username(conn, name, email)
             # Random unguessable hash preserves NOT NULL schema constraint without allowing blank-password login
             random_hash = generate_password_hash(secrets.token_urlsafe(32))
+            plan, max_birthdays, is_paid, plan_expires_at = _get_initial_plan_defaults()
             cursor = conn.execute(
                 """
                 INSERT INTO users (
                     username, email, password_hash, reminders_sent, is_paid,
-                    google_id, avatar_url, auth_provider
+                    plan, max_birthdays, plan_expires_at, google_id, avatar_url, auth_provider
                 )
-                VALUES (?, ?, ?, 0, 0, ?, ?, 'google')
+                VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 'google')
                 """,
-                (unique_username, email, random_hash, google_id, picture),
+                (
+                    unique_username,
+                    email,
+                    random_hash,
+                    is_paid,
+                    plan,
+                    max_birthdays,
+                    plan_expires_at,
+                    google_id,
+                    picture,
+                ),
             )
             conn.commit()
             user_row = conn.execute(

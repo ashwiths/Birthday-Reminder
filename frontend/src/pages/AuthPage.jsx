@@ -128,7 +128,7 @@ function AuthPage() {
             <p className="mt-2 text-[14px] font-medium text-[#525252]">
               {isLogin
                 ? "Sign in to manage your birthday reminders."
-                : "Start with 4 free reminders on Email or WhatsApp."}
+                : "Start with 1 free reminder on Email or WhatsApp."}
             </p>
           </div>
 

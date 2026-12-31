@@ -1,23 +1,25 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 
-const FREE_LIMIT = 4;
+const FREE_LIMIT = 1;
 
 const NAV_LINKS = [
   { label: "Home", to: "/" },
   { label: "Contact", to: "/contact" },
-  { label: "Pricing", to: "/payment" },
+  { label: "Pricing", to: "/pricing" },
 ];
 
 function Navbar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  const badgeText = user
-    ? user.is_paid
-      ? "Pro"
-      : `${Math.max(0, FREE_LIMIT - (user.reminders_sent || 0))} Free Left`
-    : `${FREE_LIMIT} Free Left`;
+  const activePlan = user?.plan || (user?.is_paid ? "unlimited" : "free");
+  const badgeText =
+    activePlan === "unlimited"
+      ? "Unlimited"
+      : activePlan === "basic"
+        ? "Basic · 10"
+        : `${Math.max(0, FREE_LIMIT - (user?.reminders_sent || 0))} Free Left`;
 
   const firstName = user?.username
     ? user.username.trim().split(/\s+/)[0]
@@ -65,7 +67,7 @@ function Navbar() {
       {/* Right Controls: Free Limit / Pro Pill + Login or User/Logout */}
       <div className="flex items-center gap-3 shrink-0">
         <Link
-          to="/payment"
+          to="/pricing"
           title="View Pricing"
           className="inline-flex items-center rounded-full bg-[#0A0A0A] px-4 py-2 text-[12px] font-bold tracking-[0.02em] text-white whitespace-nowrap hover:bg-[#222222] transition-colors"
         >
