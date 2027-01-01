@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import ReceiptPrinterView from "./ReceiptPrinterView.jsx";
 
-function ReceiptModal({ isOpen, onClose, reminder, user }) {
+function ReceiptModal({
+  isOpen,
+  onClose,
+  reminder,
+  user,
+  mode = "pass",
+  billingAccount = null,
+}) {
   const [openSeq, setOpenSeq] = useState(0);
 
   useEffect(() => {
@@ -33,7 +40,9 @@ function ReceiptModal({ isOpen, onClose, reminder, user }) {
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close receipt popup"
+          aria-label={
+            mode === "invoice" ? "Close invoice popup" : "Close receipt popup"
+          }
           className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#0A0A0A]/15 bg-white text-[#0A0A0A] cursor-pointer hover:bg-[#0A0A0A] hover:text-white transition-colors"
         >
           <svg
@@ -55,6 +64,8 @@ function ReceiptModal({ isOpen, onClose, reminder, user }) {
           user={user}
           resetKey={openSeq}
           headingTag="h2"
+          mode={mode}
+          billingAccount={billingAccount}
         />
       </div>
     </div>

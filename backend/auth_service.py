@@ -1,10 +1,11 @@
-"""Authentication business logic (password hashing, JWT, Google OAuth, SQLite queries)."""
+"""Authentication business logic (password hashing, JWT, Google OAuth, plan expiry)."""
 
 import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
 import jwt
+from flask import jsonify
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -14,7 +15,77 @@ from database import get_db_connection
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def serialize_user(row):
+def build_plan_expiry_iso(days=365):
+    """Return a UTC ISO-8601 timestamp string `days` from now."""
+    return (
+        (datetime.now(timezone.utc) + timedelta(days=days))
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def parse_utc_iso(raw_value):
+    """Parse an ISO-8601 or SQLite timestamp string into a UTC-aware datetime."""
+    if not raw_value:
+        return None
+    text = str(raw_value).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    elif " " in text and "T" not in text:
+        text = text.replace(" ", "T", 1)
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _get_initial_plan_defaults():
+    """Return default (plan, max_birthdays, is_paid, plan_expires_at) for new accounts."""
+    if Config.TESTING_UNLIMITED_PLAN:
+        return "unlimited", -1, 1, build_plan_expiry_iso(365)
+    return "free", Config.FREE_LIMIT, 0, None
+
+
+def _get_used_birthdays_count(conn, user_id):
+    """Count saved birthday rows owned by `user_id`."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM birthdays WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    return int(row["cnt"] if row else 0)
+
+
+def enforce_plan_expiration(conn, user_row):
+    """Auto-downgrade an expired paid plan back to Free and return the fresh row."""
+    if not user_row:
+        return user_row
+    plan_id = (user_row["plan"] or "free").lower()
+    if plan_id == "free" and not user_row["is_paid"]:
+        return user_row
+
+    expires_at = parse_utc_iso(user_row["plan_expires_at"])
+    if expires_at and expires_at <= datetime.now(timezone.utc):
+        conn.execute(
+            """
+            UPDATE users
+            SET plan = 'free', max_birthdays = ?, is_paid = 0, plan_expires_at = NULL
+            WHERE id = ?
+            """,
+            (Config.FREE_LIMIT, user_row["id"]),
+        )
+        conn.commit()
+        return conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_row["id"],)
+        ).fetchone()
+    return user_row
+
+
+def serialize_user(row, used_birthdays=0):
     """Return safe public user fields (never exposes password_hash)."""
     keys = row.keys()
     return {
@@ -22,6 +93,7 @@ def serialize_user(row):
         "username": row["username"],
         "email": row["email"],
         "reminders_sent": int(row["reminders_sent"] or 0),
+        "used_birthdays": int(used_birthdays or 0),
         "is_paid": bool(row["is_paid"]),
         "plan": row["plan"] if "plan" in keys and row["plan"] else "free",
         "max_birthdays": (
@@ -36,23 +108,6 @@ def serialize_user(row):
         ),
         "created_at": row["created_at"],
     }
-
-
-def build_plan_expiry_iso(days=365):
-    """Return a UTC ISO-8601 timestamp string `days` from now."""
-    return (
-        (datetime.now(timezone.utc) + timedelta(days=days))
-        .replace(microsecond=0)
-        .isoformat()
-        .replace("+00:00", "Z")
-    )
-
-
-def _get_initial_plan_defaults():
-    """Return default (plan, max_birthdays, is_paid, plan_expires_at) for new accounts."""
-    if Config.TESTING_UNLIMITED_PLAN:
-        return "unlimited", -1, 1, build_plan_expiry_iso(365)
-    return "free", Config.FREE_LIMIT, 0, None
 
 
 def create_access_token(user_id):
@@ -83,6 +138,15 @@ def extract_bearer_token(auth_header):
         return None
     token = parts[1].strip()
     return token or None
+
+
+def require_authenticated_user(request_obj):
+    """Validate Bearer JWT from a Flask request and return (user_dict, err_response)."""
+    token = extract_bearer_token(request_obj.headers.get("Authorization"))
+    auth_payload, auth_status = get_user_by_token(token)
+    if auth_status != 200:
+        return None, (jsonify(auth_payload), auth_status)
+    return auth_payload["user"], None
 
 
 def _build_unique_username(conn, preferred_name, email):
@@ -144,7 +208,7 @@ def signup_user(username, email, password):
         conn.close()
 
     token = create_access_token(user_row["id"])
-    return {"token": token, "user": serialize_user(user_row)}, 201
+    return {"token": token, "user": serialize_user(user_row, used_birthdays=0)}, 201
 
 
 def login_user(identifier, password):
@@ -164,14 +228,16 @@ def login_user(identifier, password):
             """,
             (identifier, identifier),
         ).fetchone()
+        if not user_row or not check_password_hash(user_row["password_hash"], password):
+            return {"error": "Invalid credentials."}, 401
+
+        user_row = enforce_plan_expiration(conn, user_row)
+        used_birthdays = _get_used_birthdays_count(conn, user_row["id"])
     finally:
         conn.close()
 
-    if not user_row or not check_password_hash(user_row["password_hash"], password):
-        return {"error": "Invalid credentials."}, 401
-
     token = create_access_token(user_row["id"])
-    return {"token": token, "user": serialize_user(user_row)}, 200
+    return {"token": token, "user": serialize_user(user_row, used_birthdays)}, 200
 
 
 def authenticate_google_user(credential):
@@ -190,7 +256,6 @@ def authenticate_google_user(credential):
             clock_skew_in_seconds=10,
         )
     except ValueError as exc:
-        print(f"[Google Auth] Verification failed: {exc}", flush=True)
         msg = str(exc)
         if "too early" in msg.lower():
             return {
@@ -201,8 +266,7 @@ def authenticate_google_user(credential):
                 )
             }, 401
         return {"error": f"Invalid or expired Google token: {msg}"}, 401
-    except Exception as exc:
-        print(f"[Google Auth] Unexpected verification error: {exc}", flush=True)
+    except Exception:
         return {"error": "Failed to verify Google token."}, 401
 
     google_id = idinfo.get("sub")
@@ -233,6 +297,7 @@ def authenticate_google_user(credential):
                 user_row = conn.execute(
                     "SELECT * FROM users WHERE id = ?", (user_row["id"],)
                 ).fetchone()
+            user_row = enforce_plan_expiration(conn, user_row)
             status = 200
         else:
             unique_username = _build_unique_username(conn, name, email)
@@ -264,17 +329,19 @@ def authenticate_google_user(credential):
                 "SELECT * FROM users WHERE id = ?", (cursor.lastrowid,)
             ).fetchone()
             status = 201
+
+        used_birthdays = _get_used_birthdays_count(conn, user_row["id"])
     except sqlite3.IntegrityError:
         return {"error": "Unable to link Google account. Please try again."}, 409
     finally:
         conn.close()
 
     token = create_access_token(user_row["id"])
-    return {"token": token, "user": serialize_user(user_row)}, status
+    return {"token": token, "user": serialize_user(user_row, used_birthdays)}, status
 
 
 def get_user_by_token(token):
-    """Resolve the current user from a JWT bearer token. Returns (response_dict, status_code)."""
+    """Resolve the current user from a JWT bearer token and auto-expire paid plans."""
     if not token:
         return {"error": "Missing authorization token."}, 401
 
@@ -292,10 +359,12 @@ def get_user_by_token(token):
         user_row = conn.execute(
             "SELECT * FROM users WHERE id = ?", (user_id,)
         ).fetchone()
+        if not user_row:
+            return {"error": "User not found."}, 401
+
+        user_row = enforce_plan_expiration(conn, user_row)
+        used_birthdays = _get_used_birthdays_count(conn, user_row["id"])
     finally:
         conn.close()
 
-    if not user_row:
-        return {"error": "User not found."}, 401
-
-    return {"user": serialize_user(user_row)}, 200
+    return {"user": serialize_user(user_row, used_birthdays)}, 200

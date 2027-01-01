@@ -2,7 +2,39 @@ import { useEffect, useState } from "react";
 import ThermalReceipt from "./ThermalReceipt.jsx";
 import { downloadReceiptPng } from "../utils/downloadReceiptBill.js";
 
-function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" }) {
+const PRINTER_COPY = {
+  pass: {
+    titleLeft: "Receipt",
+    titleRight: "Print",
+    promptIdle: "Click Print Receipt to print your birthday reminder pass.",
+    promptPrinting: "Printing your birthday reminder pass...",
+    promptReady: "Your birthday reminder pass is ready to tear & save.",
+    printBtn: "Print Receipt",
+    tearBtn: "Tear Receipt",
+    downloadBtn: "Download Bill",
+    downloadedBtn: "Bill Saved!",
+  },
+  invoice: {
+    titleLeft: "Print",
+    titleRight: "Invoice",
+    promptIdle: "Click Print Invoice to print your payment invoice.",
+    promptPrinting: "Printing your payment invoice...",
+    promptReady: "Your payment invoice is ready to tear & save.",
+    printBtn: "Print Invoice",
+    tearBtn: "Tear Invoice",
+    downloadBtn: "Download Invoice",
+    downloadedBtn: "Invoice Saved!",
+  },
+};
+
+function ReceiptPrinterView({
+  reminder,
+  user,
+  resetKey = 0,
+  headingTag = "h2",
+  mode = "pass",
+  billingAccount = null,
+}) {
   const [printed, setPrinted] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [printKey, setPrintKey] = useState(0);
@@ -10,6 +42,8 @@ function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" })
   const [tearing, setTearing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
+
+  const copy = PRINTER_COPY[mode] || PRINTER_COPY.pass;
 
   useEffect(() => {
     setPrinted(false);
@@ -45,7 +79,7 @@ function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" })
     if (!reminder || downloading) return;
     setDownloading(true);
     try {
-      await downloadReceiptPng(reminder, user);
+      await downloadReceiptPng(reminder, user, { mode, billingAccount });
       setDownloaded(true);
       setTimeout(() => setDownloaded(false), 2600);
     } finally {
@@ -61,14 +95,14 @@ function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" })
         id="receipt-modal-title"
         className="font-display text-[30px] sm:text-[36px] uppercase tracking-[0.02em] leading-none text-[#0A0A0A]"
       >
-        Receipt <span className="text-[#e5392d]">Print</span>
+        {copy.titleLeft} <span className="text-[#e5392d]">{copy.titleRight}</span>
       </Heading>
       <p className="mt-1 mb-3.5 text-[12.5px] sm:text-[13.5px] font-medium text-[#525252]">
         {!printed
-          ? "Click Print Receipt to print your birthday reminder pass."
+          ? copy.promptIdle
           : printing
-            ? "Printing your birthday reminder pass..."
-            : "Your birthday reminder pass is ready to tear & save."}
+            ? copy.promptPrinting
+            : copy.promptReady}
       </p>
 
       <ThermalReceipt
@@ -78,6 +112,8 @@ function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" })
         printed={printed}
         printing={printing}
         torn={torn}
+        mode={mode}
+        billingAccount={billingAccount}
       />
 
       <div
@@ -106,7 +142,7 @@ function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" })
               <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
               <rect x="6" y="14" width="12" height="8" />
             </svg>
-            <span>Print Receipt</span>
+            <span>{copy.printBtn}</span>
           </button>
         ) : (
           <>
@@ -144,7 +180,7 @@ function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" })
               }`}
             >
               <span>
-                {torn ? "Torn ✓" : printing ? "Printing..." : "Tear Receipt"}
+                {torn ? "Torn ✓" : printing ? "Printing..." : copy.tearBtn}
               </span>
             </button>
 
@@ -171,10 +207,10 @@ function ReceiptPrinterView({ reminder, user, resetKey = 0, headingTag = "h2" })
               </svg>
               <span>
                 {downloaded
-                  ? "Bill Saved!"
+                  ? copy.downloadedBtn
                   : downloading
                     ? "Saving..."
-                    : "Download Bill"}
+                    : copy.downloadBtn}
               </span>
             </button>
           </>

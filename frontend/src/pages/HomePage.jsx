@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
 import HowItWorksSection from "../components/HowItWorksSection.jsx";
 import PricingSection from "../components/PricingSection.jsx";
@@ -42,13 +42,21 @@ const CHOCO_CRUMBS = [
 
 function HomePage() {
   const [activeSlide, setActiveSlide] = useState(0);
+  const location = useLocation();
 
-  const handlePrev = () => {
-    setActiveSlide((prev) => (prev - 1 + TOTAL_SLIDES) % TOTAL_SLIDES);
-  };
+  useEffect(() => {
+    if (!location.hash) return;
+    const targetId = location.hash.slice(1);
+    const el = document.getElementById(targetId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [location.hash]);
 
-  const handleNext = () => {
-    setActiveSlide((prev) => (prev + 1) % TOTAL_SLIDES);
+  const handleScrollDown = () => {
+    document
+      .getElementById("how-it-works")
+      ?.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
@@ -202,7 +210,7 @@ function HomePage() {
           })}
         </div>
 
-        {/* Bottom-Right CTA + Arrow Buttons */}
+        {/* Bottom-Right CTA + Scroll Down Button */}
         <div className="flex items-center gap-3">
           <Link
             to="/date-fix"
@@ -227,45 +235,24 @@ function HomePage() {
 
           <button
             type="button"
-            onClick={handlePrev}
-            aria-label="Previous slide"
-            className="inline-flex h-[42px] w-[42px] sm:h-[46px] sm:w-[46px] items-center justify-center rounded-full border-[1.5px] border-[#0A0A0A] text-[#0A0A0A] cursor-pointer hover:bg-[#0A0A0A] hover:text-white transition-colors"
+            onClick={handleScrollDown}
+            aria-label="Scroll down"
+            className="inline-flex items-center gap-2 rounded-full border-[1.5px] border-[#0A0A0A] px-5 sm:px-6 py-3 sm:py-[14px] text-[11.5px] sm:text-[12.5px] font-extrabold tracking-[0.04em] text-[#0A0A0A] uppercase whitespace-nowrap cursor-pointer hover:bg-[#0A0A0A] hover:text-white transition-colors"
           >
+            <span>Scroll Down</span>
             <svg
-              width="17"
-              height="17"
+              width="15"
+              height="15"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.9"
+              strokeWidth="2.1"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path d="M19 12H5" />
-              <path d="m11 6-6 6 6 6" />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleNext}
-            aria-label="Next slide"
-            className="inline-flex h-[42px] w-[42px] sm:h-[46px] sm:w-[46px] items-center justify-center rounded-full border-[1.5px] border-[#0A0A0A] text-[#0A0A0A] cursor-pointer hover:bg-[#0A0A0A] hover:text-white transition-colors"
-          >
-            <svg
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M5 12h14" />
-              <path d="m13 6 6 6-6 6" />
+              <path d="M12 5v14" />
+              <path d="m18 13-6 6-6-6" />
             </svg>
           </button>
         </div>

@@ -6,7 +6,7 @@ from config import Config
 
 
 def get_db_connection():
-    """Create and return a SQLite connection with dict-like Row access."""
+    """Create and return a SQLite connection with foreign keys and dict-like rows."""
     db_path = Path(Config.DATABASE_PATH)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
@@ -26,7 +26,7 @@ def _ensure_column(conn, table_name, column_name, definition):
 
 
 def init_db():
-    """Initialize required SQLite tables and apply safe schema migrations."""
+    """Initialize all SQLite tables, indexes, and safe schema migrations."""
     conn = get_db_connection()
     try:
         conn.execute(
@@ -36,14 +36,14 @@ def init_db():
                 username TEXT UNIQUE NOT NULL,
                 email TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
-                reminders_sent INTEGER DEFAULT 0,
-                is_paid BOOLEAN DEFAULT 0,
-                plan TEXT DEFAULT 'free',
-                max_birthdays INTEGER DEFAULT 1,
-                plan_expires_at TIMESTAMP DEFAULT NULL,
                 google_id TEXT UNIQUE DEFAULT NULL,
                 avatar_url TEXT DEFAULT '',
                 auth_provider TEXT DEFAULT 'local',
+                plan TEXT DEFAULT 'free',
+                max_birthdays INTEGER DEFAULT 1,
+                reminders_sent INTEGER DEFAULT 0,
+                is_paid BOOLEAN DEFAULT 0,
+                plan_expires_at TIMESTAMP DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
@@ -55,7 +55,6 @@ def init_db():
         _ensure_column(conn, "users", "plan", "TEXT DEFAULT 'free'")
         _ensure_column(conn, "users", "max_birthdays", "INTEGER DEFAULT 1")
         _ensure_column(conn, "users", "plan_expires_at", "TIMESTAMP DEFAULT NULL")
-        # Sync existing free-plan accounts to the current free limit (1)
         conn.execute(
             """
             UPDATE users
@@ -89,8 +88,17 @@ def init_db():
                 recipient_whatsapp TEXT DEFAULT '',
                 last_sent_year INTEGER DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
+            """
+        )
+        _ensure_column(conn, "birthdays", "updated_at", "TIMESTAMP DEFAULT NULL")
+        conn.execute(
+            """
+            UPDATE birthdays
+            SET updated_at = COALESCE(updated_at, created_at)
+            WHERE updated_at IS NULL
             """
         )
         conn.execute(
@@ -99,6 +107,77 @@ def init_db():
             ON birthdays(user_id)
             """
         )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_birthdays_month_day
+            ON birthdays(birth_month, birth_day)
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS payments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                invoice_id TEXT UNIQUE NOT NULL,
+                plan_id TEXT NOT NULL,
+                plan_name TEXT NOT NULL,
+                amount_usd REAL NOT NULL DEFAULT 0,
+                currency TEXT DEFAULT 'USD',
+                payment_method TEXT DEFAULT 'Demo / Test',
+                status TEXT DEFAULT 'PAID',
+                period_start TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                period_end TIMESTAMP DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_payments_user_id
+            ON payments(user_id)
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS reminder_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                birthday_id INTEGER NOT NULL,
+                channel TEXT NOT NULL,
+                recipient TEXT NOT NULL DEFAULT '',
+                scheduled_for TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'dry_run',
+                message_preview TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (birthday_id) REFERENCES birthdays(id) ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_reminder_logs_user_id
+            ON reminder_logs(user_id)
+            """
+        )
         conn.commit()
+    finally:
+        conn.close()
+
+
+def get_db_health():
+    """Verify SQLite connectivity and return aggregate table counts (no PII)."""
+    conn = get_db_connection()
+    try:
+        conn.execute("SELECT 1").fetchone()
+        tables = {}
+        for table_name in ("users", "birthdays", "payments", "reminder_logs"):
+            tables[table_name] = int(
+                conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
+            )
+        return {"connected": True, "tables": tables}
     finally:
         conn.close()

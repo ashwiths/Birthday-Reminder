@@ -8,6 +8,8 @@ import ContactPage from "./pages/ContactPage.jsx";
 import SuccessPage from "./pages/SuccessPage.jsx";
 import ReceiptPage from "./pages/ReceiptPage.jsx";
 import PaymentPage from "./pages/PaymentPage.jsx";
+import BillingPage from "./pages/BillingPage.jsx";
+import MyRemindersPage from "./pages/MyRemindersPage.jsx";
 
 function App() {
   return (
@@ -25,6 +27,8 @@ function App() {
           <Route path="/receipt" element={<ReceiptPage />} />
           <Route path="/pricing" element={<PaymentPage />} />
           <Route path="/payment" element={<PaymentPage />} />
+          <Route path="/billing" element={<BillingPage />} />
+          <Route path="/reminders" element={<MyRemindersPage />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

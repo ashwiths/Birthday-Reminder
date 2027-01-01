@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import {
-  buildReceiptPassData,
+  buildThermalDocument,
   generateBarcodePattern,
 } from "../utils/downloadReceiptBill.js";
 
@@ -45,15 +45,17 @@ function ThermalReceipt({
   printed = true,
   printing = false,
   torn = false,
+  mode = "pass",
+  billingAccount = null,
 }) {
-  const pass = useMemo(
-    () => buildReceiptPassData(reminder, user),
-    [reminder, user]
+  const doc = useMemo(
+    () => buildThermalDocument(reminder, user, mode, billingAccount),
+    [reminder, user, mode, billingAccount]
   );
 
   const { bars, totalWidth } = useMemo(
-    () => generateBarcodePattern(pass.ticketCode),
-    [pass.ticketCode]
+    () => generateBarcodePattern(doc.barcodeSeed),
+    [doc.barcodeSeed]
   );
 
   return (
@@ -107,7 +109,7 @@ function ThermalReceipt({
             </div>
           )}
 
-          {/* Animated Receipt Sheet */}
+          {/* Animated Receipt / Invoice Sheet */}
           <div
             key={printKey}
             className={
@@ -134,34 +136,34 @@ function ThermalReceipt({
                 />
               )}
 
-              {/* Pass Header */}
+              {/* Header */}
               <div className="flex items-center gap-2.5 pb-2.5 border-b border-dashed border-[#0A0A0A]/20">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e5392d] font-sans text-[10px] font-extrabold text-white">
                   BR
                 </span>
                 <div className="min-w-0 text-left">
                   <p className="text-[11.5px] font-extrabold tracking-[0.04em] text-[#0A0A0A] leading-tight">
-                    {pass.headerTitle}
+                    {doc.headerTitle}
                   </p>
                   <p className="text-[9px] font-bold tracking-[0.08em] text-[#737373]">
-                    {pass.headerSubtitle}
+                    {doc.headerSubtitle}
                   </p>
                 </div>
               </div>
 
-              {/* Hero Date Centerpiece + Real Countdown */}
+              {/* Hero Centerpiece */}
               <div className="py-2.5 border-b border-dashed border-[#0A0A0A]/20 text-left">
                 <div className="font-display font-normal text-[36px] sm:text-[40px] tracking-[0.02em] leading-none text-[#0A0A0A]">
-                  {pass.shortDate}
+                  {doc.heroValue}
                 </div>
                 <p className="mt-1 text-[9px] font-extrabold tracking-[0.06em] text-[#e5392d]">
-                  {pass.countdownLabel}
+                  {doc.heroSublabel}
                 </p>
               </div>
 
               {/* Clean Itemized Rows (baseline-aligned left/right) */}
               <div className="py-2 space-y-1 text-[11px]">
-                {pass.rows.map((row) => (
+                {doc.rows.map((row) => (
                   <div
                     key={row.label}
                     className="flex items-baseline justify-between gap-4 w-full leading-[1.35]"
@@ -179,31 +181,31 @@ function ThermalReceipt({
                   </div>
                 ))}
 
-                {/* Wrapped Wish Note Box */}
+                {/* Note / Summary Box */}
                 <div className="pt-1">
                   <span className="block text-[9.5px] font-bold tracking-[0.05em] text-[#666666] mb-1 text-left">
-                    {pass.wishLabel}
+                    {doc.noteLabel}
                   </span>
                   <div className="max-h-[68px] overflow-y-auto rounded-lg border border-[#0A0A0A]/10 bg-[#FAF7F4] px-2.5 py-1.5 text-left text-[11px] font-medium leading-snug text-[#1F1F1F] whitespace-pre-wrap break-words">
-                    {pass.wishText}
+                    {doc.noteText}
                   </div>
                 </div>
               </div>
 
-              {/* Pass Status Summary Row */}
+              {/* Status Summary Row */}
               <div className="flex items-baseline justify-between gap-4 w-full border-t-[1.5px] border-[#0A0A0A]/25 pt-2 pb-1.5 text-[12px] font-extrabold leading-[1.35]">
                 <span className="shrink-0 text-[#0A0A0A] whitespace-nowrap">
-                  {pass.statusLabel}
+                  {doc.statusLabel}
                 </span>
                 <span className="text-[#e5392d] text-right whitespace-nowrap">
-                  {pass.statusValue}
+                  {doc.statusValue}
                 </span>
               </div>
 
-              {/* Footer + Barcode + Pass ID & Subtle Plan Tag */}
+              {/* Footer + Barcode + ID & Subtle Pill Tag */}
               <div className="pt-0.5 text-center">
                 <p className="text-[10.5px] font-extrabold tracking-[0.05em] text-[#0A0A0A]">
-                  {pass.footerLine}
+                  {doc.footerLine}
                 </p>
 
                 <svg
@@ -211,7 +213,7 @@ function ThermalReceipt({
                   preserveAspectRatio="none"
                   className="mx-auto mt-1.5 h-7 w-[80%]"
                   role="img"
-                  aria-label={`Receipt barcode ${pass.ticketCode}`}
+                  aria-label={`Barcode ${doc.barcodeSeed}`}
                 >
                   {bars.map((bar, idx) => (
                     <rect
@@ -226,13 +228,13 @@ function ThermalReceipt({
                 </svg>
 
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-[9px] font-bold tracking-[0.06em]">
-                  <span className="text-[#525252]">{pass.ticketDisplay}</span>
+                  <span className="text-[#525252]">{doc.metaLeft}</span>
                   <span className="rounded-full border border-[#0A0A0A]/15 bg-[#FAF7F4] px-2 py-0.5 text-[8px] font-extrabold text-[#0A0A0A]">
-                    {pass.planTag}
+                    {doc.metaPill}
                   </span>
                 </div>
                 <p className="mt-0.5 text-[8px] font-semibold tracking-[0.05em] text-[#999999]">
-                  {pass.deliveryNote}
+                  {doc.deliveryNote}
                 </p>
               </div>
             </div>

@@ -11,3 +11,8 @@ export async function selectPlan(planId) {
   });
   return data;
 }
+
+export async function getBilling() {
+  const { data } = await api.get("/api/billing");
+  return data;
+}

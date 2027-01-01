@@ -1,12 +1,14 @@
-"""Minimal Flask backend with CORS, auth blueprint, and route stubs."""
+"""Flask backend entry point with CORS, SQLite init, JSON error handlers, and API blueprints."""
 
 from flask import Flask, jsonify
 from flask_cors import CORS
+from werkzeug.exceptions import HTTPException
 from config import Config
-from database import init_db
+from database import get_db_health, init_db
 from routes.auth_routes import auth_bp
 from routes.birthday_routes import birthday_bp
 from routes.payment_routes import payment_bp
+from routes.reminder_routes import reminder_bp
 from scheduler import init_scheduler
 
 app = Flask(__name__)
@@ -23,6 +25,20 @@ init_scheduler(app)
 app.register_blueprint(auth_bp)
 app.register_blueprint(birthday_bp)
 app.register_blueprint(payment_bp)
+app.register_blueprint(reminder_bp)
+
+
+@app.errorhandler(HTTPException)
+def handle_http_exception(exc):
+    """Return consistent JSON responses for standard HTTP errors (400/401/403/404/405)."""
+    return jsonify({"error": exc.description or exc.name}), exc.code
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(exc):
+    """Return clean JSON 500 error without leaking internal tracebacks."""
+    app.logger.exception("Unhandled backend exception: %s", exc)
+    return jsonify({"error": "Internal server error."}), 500
 
 
 @app.route("/")
@@ -33,38 +49,25 @@ def index():
 
 @app.route("/api/health")
 def health():
-    """Health check endpoint."""
-    return jsonify({"status": "ok", "free_limit": app.config["FREE_LIMIT"]})
+    """Database connectivity and aggregate table summary health endpoint (no PII)."""
+    try:
+        db_info = get_db_health()
+    except Exception as exc:
+        app.logger.exception("Database health check failed: %s", exc)
+        return jsonify({"status": "error", "database": "unavailable"}), 503
 
-
-@app.route("/api/home", methods=["GET"])
-def home_stub():
-    """Step 2: Home / Dashboard endpoint stub."""
-    return jsonify({"message": "Home endpoint placeholder"}), 501
-
-
-@app.route("/api/date-fix", methods=["GET", "POST"])
-def date_fix_stub():
-    """Step 3: Date fixing endpoint stub."""
-    return jsonify({"message": "Date fix endpoint placeholder"}), 501
-
-
-@app.route("/api/content", methods=["GET", "POST"])
-def content_stub():
-    """Step 4: Reminder content endpoint stub."""
-    return jsonify({"message": "Content endpoint placeholder"}), 501
-
-
-@app.route("/api/contact", methods=["GET", "POST"])
-def contact_stub():
-    """Step 5: Contact (Email / WhatsApp) endpoint stub."""
-    return jsonify({"message": "Contact endpoint placeholder"}), 501
-
-
-@app.route("/api/payment", methods=["GET", "POST"])
-def payment_stub():
-    """Step 7: Razorpay payment endpoint stub."""
-    return jsonify({"message": "Payment endpoint placeholder"}), 501
+    return (
+        jsonify(
+            {
+                "status": "ok",
+                "database": "connected" if db_info["connected"] else "unavailable",
+                "free_limit": app.config["FREE_LIMIT"],
+                "testing_unlimited_plan": app.config["TESTING_UNLIMITED_PLAN"],
+                "tables": db_info["tables"],
+            }
+        ),
+        200,
+    )
 
 
 if __name__ == "__main__":

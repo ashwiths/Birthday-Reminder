@@ -37,6 +37,21 @@ export function getReceiptPlanTag(user) {
   return "PLAN: FREE";
 }
 
+function formatUtcDisplayDate(rawDate) {
+  if (!rawDate) return "—";
+  const normalized =
+    typeof rawDate === "string" && !rawDate.includes("T")
+      ? `${rawDate.replace(" ", "T")}Z`
+      : rawDate;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export function getDaysUntilBirthday(month, day) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -77,7 +92,7 @@ export function formatPassCountdown(month, day, repeatYearly = true) {
   return `${whenLabel} · ${repeatSuffix}`;
 }
 
-/** Shared pass payload consumed 1:1 by both ThermalReceipt and the PNG canvas renderer. */
+/** Birthday Pass document model consumed 1:1 by ThermalReceipt and PNG renderer. */
 export function buildReceiptPassData(reminder, user) {
   const friendName = reminder?.friend_name || "Friend";
   const repeatYearly = reminder?.repeat_yearly !== false;
@@ -86,8 +101,11 @@ export function buildReceiptPassData(reminder, user) {
   return {
     headerTitle: "ENJOY · BIRTHDAY PASS",
     headerSubtitle: "OFFICIAL MEMORY TICKET",
-    shortDate: formatShortReceiptDate(reminder?.birth_month, reminder?.birth_day),
-    countdownLabel: formatPassCountdown(
+    heroValue: formatShortReceiptDate(
+      reminder?.birth_month,
+      reminder?.birth_day
+    ),
+    heroSublabel: formatPassCountdown(
       reminder?.birth_month,
       reminder?.birth_day,
       repeatYearly
@@ -100,22 +118,89 @@ export function buildReceiptPassData(reminder, user) {
       { label: "TIMING", value: getTimingLabel(reminder?.timing) },
       { label: "REPEAT", value: repeatYearly ? "Every Year" : "One Time" },
     ],
-    wishLabel: "YOUR WISH NOTE",
-    wishText:
+    noteLabel: "YOUR WISH NOTE",
+    noteText:
       (reminder?.message || "").trim() || `Happy Birthday ${friendName}! 🎂`,
     statusLabel: "PASS STATUS",
     statusValue: "LOCKED IN ✓",
     footerLine: "GOOD FRIENDS DON'T FORGET",
-    ticketCode,
-    ticketDisplay: `PASS #${ticketCode}`,
-    planTag: getReceiptPlanTag(user),
+    barcodeSeed: ticketCode,
+    metaLeft: `PASS #${ticketCode}`,
+    metaPill: getReceiptPlanTag(user),
     deliveryNote: "DELIVERED 12:00 AM - 12:00 PM",
+    filename: `enjoy-birthday-receipt-${slugifyName(friendName)}.png`,
   };
 }
 
-/** Deterministic barcode bar widths derived from ticket ID so SVG & Canvas match cleanly. */
-export function generateBarcodePattern(ticketId) {
-  const seed = String(ticketId || "ENJOY-0101-0001");
+/** Billing Invoice document model matching the Birthday Pass thermal format 1:1. */
+export function buildInvoicePrintData(payment, user, billingAccount) {
+  const invoiceId = payment?.invoice_id || "INV-2027-0001";
+  const planName = payment?.plan_name || "Birthday Plan";
+  const amountUsd = Number(payment?.amount_usd || 0).toFixed(2);
+  const currency = String(payment?.currency || "USD").toUpperCase();
+  const statusText = String(payment?.status || "PAID").toUpperCase();
+  const isFree = payment?.plan_id === "free";
+
+  return {
+    headerTitle: "ENJOY · PAYMENT INVOICE",
+    headerSubtitle: "OFFICIAL BILLING STATEMENT",
+    heroValue: `$${amountUsd}`,
+    heroSublabel: `${invoiceId} · ${isFree ? "FREE TIER" : "YEARLY SUBSCRIPTION"}`,
+    rows: [
+      {
+        label: "BILLED TO",
+        value: billingAccount?.username || user?.username || "Member",
+      },
+      {
+        label: "EMAIL",
+        value: billingAccount?.email || user?.email || "—",
+        breakAll: true,
+      },
+      { label: "PLAN", value: planName },
+      {
+        label: "BILLING DATE",
+        value: formatUtcDisplayDate(
+          payment?.created_at || payment?.period_start
+        ),
+      },
+      {
+        label: "VALID UNTIL",
+        value:
+          isFree || !payment?.period_end
+            ? "No Expiry"
+            : formatUtcDisplayDate(payment.period_end),
+      },
+      { label: "METHOD", value: payment?.payment_method || "Demo / Test" },
+    ],
+    noteLabel: "BILLING SUMMARY",
+    noteText: isFree
+      ? `Invoice ${invoiceId} · Free Tier birthday reminder allocation.`
+      : `Invoice ${invoiceId} · Annual Birthday Reminder subscription (${planName}).`,
+    statusLabel: "PAYMENT STATUS",
+    statusValue: statusText === "PAID" ? "PAID ✓" : statusText,
+    footerLine: "THANK YOU FOR SUBSCRIBING!",
+    barcodeSeed: invoiceId,
+    metaLeft: `INVOICE #${invoiceId}`,
+    metaPill: `${currency} ANNUAL`,
+    deliveryNote: "ALL PLANS ARE BILLED ONCE PER YEAR IN USD",
+    filename: `enjoy-invoice-${slugifyName(invoiceId)}.png`,
+  };
+}
+
+export function buildThermalDocument(
+  payload,
+  user,
+  mode = "pass",
+  billingAccount = null
+) {
+  return mode === "invoice"
+    ? buildInvoicePrintData(payload, user, billingAccount)
+    : buildReceiptPassData(payload, user);
+}
+
+/** Deterministic barcode bar widths derived from code seed so SVG & Canvas match cleanly. */
+export function generateBarcodePattern(seedValue) {
+  const seed = String(seedValue || "ENJOY-0101-0001");
   const bars = [];
   let x = 0;
   for (let i = 0; i < 48; i += 1) {
@@ -219,8 +304,8 @@ function drawJaggedPaper(ctx, x, y, w, h, toothW = 14, toothH = 9) {
   ctx.closePath();
 }
 
-export async function downloadReceiptPng(reminder, user) {
-  if (!reminder) return;
+export async function downloadReceiptPng(payload, user, options = {}) {
+  if (!payload) return;
 
   if (document.fonts?.ready) {
     try {
@@ -230,7 +315,9 @@ export async function downloadReceiptPng(reminder, user) {
     }
   }
 
-  const pass = buildReceiptPassData(reminder, user);
+  const { mode = "pass", billingAccount = null } = options;
+  const doc = buildThermalDocument(payload, user, mode, billingAccount);
+
   const scale = 2;
   const canvasW = 520;
   const paperW = 420;
@@ -245,16 +332,15 @@ export async function downloadReceiptPng(reminder, user) {
   if (!probe) return;
 
   probe.font = '700 12px "Courier New", ui-monospace, monospace';
-  const preparedRows = pass.rows.map((row) => ({
+  const preparedRows = doc.rows.map((row) => ({
     label: row.label,
-    lines: wrapTextLines(probe, row.value, 224, row.breakAll ? 2 : 2),
+    lines: wrapTextLines(probe, row.value, 224, 2),
   }));
 
   probe.font = '500 12.5px "Courier New", ui-monospace, monospace';
-  const wishLines = wrapTextLines(probe, pass.wishText, innerW - 24, 5);
-  const wishBoxH = 24 + wishLines.length * 19;
+  const noteLines = wrapTextLines(probe, doc.noteText, innerW - 24, 5);
+  const noteBoxH = 24 + noteLines.length * 19;
 
-  // Measure exact vertical layout before painting so sawtooth bottom fits cleanly
   const rowStep = 24;
   const extraWrapH = preparedRows.reduce(
     (sum, r) => sum + (r.lines.length - 1) * 17,
@@ -262,8 +348,8 @@ export async function downloadReceiptPng(reminder, user) {
   );
   const rowsBlockH = preparedRows.length * rowStep + extraWrapH;
 
-  // Last baseline lands at +503 + wishBoxH + extraWrapH; +27 leaves 18px above 9px sawtooth peaks
-  const paperH = 530 + wishBoxH + extraWrapH;
+  // Last baseline lands at +503 + noteBoxH + extraWrapH; +27 leaves 18px above 9px sawtooth peaks
+  const paperH = 386 + rowsBlockH + noteBoxH;
   const canvasH = paperH + 84;
 
   const canvas = document.createElement("canvas");
@@ -278,7 +364,7 @@ export async function downloadReceiptPng(reminder, user) {
   ctx.fillStyle = "#f8f6f3";
   ctx.fillRect(0, 0, canvasW, canvasH);
 
-  // Paper shadow & jagged thermal pass sheet
+  // Paper shadow & jagged thermal sheet
   ctx.save();
   ctx.shadowColor = "rgba(10, 10, 10, 0.14)";
   ctx.shadowBlur = 24;
@@ -295,7 +381,7 @@ export async function downloadReceiptPng(reminder, user) {
 
   let curY = paperY + 42;
 
-  // Mini BR badge + Birthday Pass Header
+  // Mini BR badge + Header
   ctx.fillStyle = "#e5392d";
   ctx.beginPath();
   ctx.arc(padX + 14, curY - 4, 14, 0, Math.PI * 2);
@@ -309,10 +395,10 @@ export async function downloadReceiptPng(reminder, user) {
   ctx.textAlign = "left";
   ctx.fillStyle = "#0A0A0A";
   ctx.font = '800 13px "Courier New", ui-monospace, monospace';
-  ctx.fillText(pass.headerTitle, padX + 38, curY - 6);
+  ctx.fillText(doc.headerTitle, padX + 38, curY - 6);
   ctx.fillStyle = "#737373";
   ctx.font = '700 9.5px "Courier New", ui-monospace, monospace';
-  ctx.fillText(pass.headerSubtitle, padX + 38, curY + 9);
+  ctx.fillText(doc.headerSubtitle, padX + 38, curY + 9);
 
   curY += 26;
   ctx.setLineDash([4, 4]);
@@ -323,17 +409,17 @@ export async function downloadReceiptPng(reminder, user) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Big Hero Date + Real Countdown
+  // Big Hero Value + Sublabel
   curY += 56;
   ctx.fillStyle = "#0A0A0A";
   ctx.font = '400 46px "Anton", "Courier New", sans-serif';
   ctx.textAlign = "left";
-  ctx.fillText(pass.shortDate, padX, curY);
+  ctx.fillText(doc.heroValue, padX, curY);
 
   curY += 20;
   ctx.fillStyle = "#e5392d";
   ctx.font = '700 10.5px "Courier New", ui-monospace, monospace';
-  ctx.fillText(pass.countdownLabel, padX, curY);
+  ctx.fillText(doc.heroSublabel, padX, curY);
 
   curY += 20;
   ctx.setLineDash([4, 4]);
@@ -362,15 +448,15 @@ export async function downloadReceiptPng(reminder, user) {
     curY += rowStep + (row.lines.length - 1) * 17;
   }
 
-  // Wish Note Box
+  // Note Box
   curY += 4;
   ctx.textAlign = "left";
   ctx.fillStyle = "#666666";
   ctx.font = '700 10.5px "Courier New", ui-monospace, monospace';
-  ctx.fillText(pass.wishLabel, padX, curY);
+  ctx.fillText(doc.noteLabel, padX, curY);
 
   curY += 10;
-  drawRoundedRect(ctx, padX, curY, innerW, wishBoxH, 8);
+  drawRoundedRect(ctx, padX, curY, innerW, noteBoxH, 8);
   ctx.fillStyle = "#FAF7F4";
   ctx.fill();
   ctx.strokeStyle = "rgba(10, 10, 10, 0.1)";
@@ -379,12 +465,12 @@ export async function downloadReceiptPng(reminder, user) {
 
   ctx.fillStyle = "#1F1F1F";
   ctx.font = '500 12.5px "Courier New", ui-monospace, monospace';
-  wishLines.forEach((line, idx) => {
+  noteLines.forEach((line, idx) => {
     ctx.fillText(line, padX + 12, curY + 21 + idx * 19);
   });
-  curY += wishBoxH + 16;
+  curY += noteBoxH + 16;
 
-  // Bottom Pass Status Summary Row
+  // Bottom Summary Status Row
   ctx.strokeStyle = "rgba(10, 10, 10, 0.25)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -396,20 +482,20 @@ export async function downloadReceiptPng(reminder, user) {
   ctx.fillStyle = "#0A0A0A";
   ctx.font = '800 13px "Courier New", ui-monospace, monospace';
   ctx.textAlign = "left";
-  ctx.fillText(pass.statusLabel, padX, curY);
+  ctx.fillText(doc.statusLabel, padX, curY);
   ctx.textAlign = "right";
   ctx.fillStyle = "#e5392d";
-  ctx.fillText(pass.statusValue, rightX, curY);
+  ctx.fillText(doc.statusValue, rightX, curY);
 
-  // Footer + Barcode + Pass ID & Plan Tag
+  // Footer + Barcode + Meta ID & Pill Tag
   curY += 32;
   ctx.textAlign = "center";
   ctx.fillStyle = "#0A0A0A";
   ctx.font = '800 11.5px "Courier New", ui-monospace, monospace';
-  ctx.fillText(pass.footerLine, centerX, curY);
+  ctx.fillText(doc.footerLine, centerX, curY);
 
   curY += 12;
-  const { bars, totalWidth } = generateBarcodePattern(pass.ticketCode);
+  const { bars, totalWidth } = generateBarcodePattern(doc.barcodeSeed);
   const barcodeW = paperW - 96;
   const scaleX = barcodeW / totalWidth;
   const barcodeX = paperX + (paperW - barcodeW) / 2;
@@ -420,9 +506,9 @@ export async function downloadReceiptPng(reminder, user) {
 
   curY += 54;
   ctx.font = '700 10px "Courier New", ui-monospace, monospace';
-  const idW = ctx.measureText(pass.ticketDisplay).width;
+  const idW = ctx.measureText(doc.metaLeft).width;
   ctx.font = '800 8.5px "Courier New", ui-monospace, monospace';
-  const tagTextW = ctx.measureText(pass.planTag).width;
+  const tagTextW = ctx.measureText(doc.metaPill).width;
   const tagPillW = tagTextW + 14;
   const totalMetaW = idW + 8 + tagPillW;
   const metaStartX = centerX - totalMetaW / 2;
@@ -430,7 +516,7 @@ export async function downloadReceiptPng(reminder, user) {
   ctx.textAlign = "left";
   ctx.fillStyle = "#525252";
   ctx.font = '700 10px "Courier New", ui-monospace, monospace';
-  ctx.fillText(pass.ticketDisplay, metaStartX, curY);
+  ctx.fillText(doc.metaLeft, metaStartX, curY);
 
   drawRoundedRect(ctx, metaStartX + idW + 8, curY - 11, tagPillW, 15, 7.5);
   ctx.fillStyle = "#FAF7F4";
@@ -442,15 +528,14 @@ export async function downloadReceiptPng(reminder, user) {
   ctx.fillStyle = "#0A0A0A";
   ctx.font = '800 8.5px "Courier New", ui-monospace, monospace';
   ctx.textAlign = "center";
-  ctx.fillText(pass.planTag, metaStartX + idW + 8 + tagPillW / 2, curY - 0.5);
+  ctx.fillText(doc.metaPill, metaStartX + idW + 8 + tagPillW / 2, curY - 0.5);
 
   curY += 15;
   ctx.textAlign = "center";
   ctx.fillStyle = "#999999";
   ctx.font = '600 9px "Courier New", ui-monospace, monospace';
-  ctx.fillText(pass.deliveryNote, centerX, curY);
+  ctx.fillText(doc.deliveryNote, centerX, curY);
 
-  const filename = `enjoy-birthday-receipt-${slugifyName(reminder.friend_name)}.png`;
   await new Promise((resolve) => {
     canvas.toBlob((blob) => {
       if (!blob) {
@@ -460,7 +545,7 @@ export async function downloadReceiptPng(reminder, user) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = filename;
+      a.download = doc.filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
