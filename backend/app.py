@@ -1,5 +1,6 @@
-"""Flask backend entry point with CORS, SQLite init, JSON error handlers, and API blueprints."""
+"""Flask backend entry point with CORS, dual-mode DB init, JSON errors, and API blueprints."""
 
+import os
 from flask import Flask, jsonify
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
@@ -14,13 +15,23 @@ from scheduler import init_scheduler
 app = Flask(__name__)
 app.config.from_object(Config)
 
+env_origins = [
+    origin.strip().rstrip("/")
+    for origin in (Config.FRONTEND_URL or "").split(",")
+    if origin.strip()
+]
 allowed_origins = list(
-    dict.fromkeys([Config.FRONTEND_URL, "http://localhost:5173", "http://127.0.0.1:5173"])
+    dict.fromkeys(
+        env_origins + ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
 )
 CORS(app, origins=allowed_origins)
 
 init_db()
-init_scheduler(app)
+
+# Run APScheduler only when executing locally (not inside Vercel Serverless functions)
+if os.environ.get("VERCEL") != "1":
+    init_scheduler(app)
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(birthday_bp)
@@ -61,6 +72,7 @@ def health():
             {
                 "status": "ok",
                 "database": "connected" if db_info["connected"] else "unavailable",
+                "database_engine": db_info.get("engine", "sqlite"),
                 "free_limit": app.config["FREE_LIMIT"],
                 "testing_unlimited_plan": app.config["TESTING_UNLIMITED_PLAN"],
                 "tables": db_info["tables"],

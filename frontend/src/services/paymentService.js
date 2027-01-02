@@ -5,6 +5,18 @@ export async function getPlans() {
   return data.plans;
 }
 
+export async function createOrder(planId) {
+  const { data } = await api.post("/api/payment/create-order", {
+    plan_id: planId,
+  });
+  return data;
+}
+
+export async function verifyPayment(payload) {
+  const { data } = await api.post("/api/payment/verify", payload);
+  return data;
+}
+
 export async function selectPlan(planId) {
   const { data } = await api.post("/api/payment/select-plan", {
     plan_id: planId,

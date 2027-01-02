@@ -6,3 +6,4 @@ razorpay
 PyJWT
 google-auth
 requests
+psycopg2-binary

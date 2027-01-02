@@ -8,6 +8,7 @@ function ReceiptModal({
   user,
   mode = "pass",
   billingAccount = null,
+  showSkip = false,
 }) {
   const [openSeq, setOpenSeq] = useState(0);
 
@@ -66,6 +67,7 @@ function ReceiptModal({
           headingTag="h2"
           mode={mode}
           billingAccount={billingAccount}
+          onSkip={showSkip ? onClose : null}
         />
       </div>
     </div>

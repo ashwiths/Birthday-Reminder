@@ -1,9 +1,17 @@
-"""JWT-protected dry-run reminder inspection and trigger routes (/api/reminders/*)."""
+"""JWT-protected reminder routes plus CRON_SECRET-protected scheduled dispatch route."""
 
 from datetime import date
+import hmac
 from flask import Blueprint, jsonify, request
 from auth_service import require_authenticated_user
-from scheduler import get_due_birthdays, get_reminder_logs, run_dry_run_for_user
+from config import Config
+from scheduler import (
+    check_and_send_due_reminders,
+    get_due_birthdays,
+    get_reminder_logs,
+    run_dry_run_for_user,
+    test_send_reminder,
+)
 
 reminder_bp = Blueprint("reminders", __name__, url_prefix="/api/reminders")
 
@@ -35,7 +43,7 @@ def due_today():
 
 @reminder_bp.route("/logs", methods=["GET"])
 def list_logs():
-    """Return dry-run and delivery logs for the authenticated user."""
+    """Return reminder_logs history for the authenticated user."""
     user, err = require_authenticated_user(request)
     if err:
         return err
@@ -59,3 +67,46 @@ def trigger_dry_run():
 
     payload, status = run_dry_run_for_user(user["id"], target_date=target_date)
     return jsonify(payload), status
+
+
+@reminder_bp.route("/test-send", methods=["POST"])
+def test_send():
+    """Send (or dry-run) a test email or WhatsApp reminder for the user."""
+    user, err = require_authenticated_user(request)
+    if err:
+        return err
+
+    data = request.get_json(silent=True) or {}
+    payload, status = test_send_reminder(user, data)
+    return jsonify(payload), status
+
+
+@reminder_bp.route("/run-scheduled", methods=["POST", "GET"])
+def run_scheduled():
+    """Serverless-friendly cron endpoint protected by `X-Cron-Secret` or `?secret=`."""
+    expected = (Config.CRON_SECRET or "").strip()
+    if not expected:
+        return jsonify({"ok": False, "error": "CRON_SECRET not configured"}), 503
+
+    provided = (
+        request.headers.get("X-Cron-Secret")
+        or request.args.get("secret")
+        or ""
+    ).strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        return jsonify({"ok": False, "error": "Unauthorized cron request"}), 401
+
+    summary = check_and_send_due_reminders()
+    return (
+        jsonify(
+            {
+                "ok": True,
+                "checked": summary["due_count"],
+                "sent": summary["sent_count"],
+                "skipped": summary["dry_run_count"],
+                "failed": summary["failed_count"],
+                "checked_date": summary["checked_date"],
+            }
+        ),
+        200,
+    )

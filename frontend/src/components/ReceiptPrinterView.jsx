@@ -34,6 +34,7 @@ function ReceiptPrinterView({
   headingTag = "h2",
   mode = "pass",
   billingAccount = null,
+  onSkip = null,
 }) {
   const [printed, setPrinted] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -122,28 +123,40 @@ function ReceiptPrinterView({
         } w-full flex flex-wrap sm:flex-nowrap items-center justify-center gap-2 sm:gap-2.5`}
       >
         {!printed ? (
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#e5392d] px-8 py-3.5 text-[13px] font-extrabold uppercase tracking-[0.04em] text-white cursor-pointer shadow-[0_10px_24px_rgba(229,57,45,0.26)] hover:bg-[#0A0A0A] transition-colors"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#e5392d] px-8 py-3.5 text-[13px] font-extrabold uppercase tracking-[0.04em] text-white whitespace-nowrap cursor-pointer shadow-[0_10px_24px_rgba(229,57,45,0.26)] hover:bg-[#0A0A0A] transition-colors"
             >
-              <path d="M6 9V2h12v7" />
-              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-              <rect x="6" y="14" width="12" height="8" />
-            </svg>
-            <span>{copy.printBtn}</span>
-          </button>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 9V2h12v7" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                <rect x="6" y="14" width="12" height="8" />
+              </svg>
+              <span>{copy.printBtn}</span>
+            </button>
+
+            {onSkip && (
+              <button
+                type="button"
+                onClick={onSkip}
+                className="inline-flex items-center justify-center rounded-full border-[1.5px] border-[#0A0A0A]/25 bg-white px-6 py-3.5 text-[12.5px] font-extrabold uppercase tracking-[0.04em] text-[#525252] whitespace-nowrap cursor-pointer hover:border-[#0A0A0A] hover:text-[#0A0A0A] transition-colors"
+              >
+                Skip for Now
+              </button>
+            )}
+          </>
         ) : (
           <>
             <button

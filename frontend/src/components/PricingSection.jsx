@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
-import { getPlans, selectPlan } from "../services/paymentService.js";
+import {
+  createOrder,
+  getPlans,
+  selectPlan,
+  verifyPayment,
+} from "../services/paymentService.js";
 
 const FALLBACK_PLANS = [
   {
     id: "free",
     name: "Free",
     price_usd: 0,
+    amount_inr_paise: 0,
     currency: "USD",
     billing_period: "year",
     max_birthdays: 1,
@@ -23,6 +29,7 @@ const FALLBACK_PLANS = [
     id: "basic",
     name: "Basic",
     price_usd: 1,
+    amount_inr_paise: 8500,
     currency: "USD",
     billing_period: "year",
     max_birthdays: 10,
@@ -39,6 +46,7 @@ const FALLBACK_PLANS = [
     id: "unlimited",
     name: "Unlimited",
     price_usd: 3,
+    amount_inr_paise: 25500,
     currency: "USD",
     billing_period: "year",
     max_birthdays: -1,
@@ -117,24 +125,106 @@ function PricingSection({ standalone = false }) {
       return;
     }
 
+    // Free plan switch does not require Razorpay checkout
+    if (plan.id === "free") {
+      setSelectingId(plan.id);
+      try {
+        const result = await selectPlan("free");
+        if (result?.user) {
+          updateUser(result.user);
+        }
+        setConfirmation({
+          message: result?.message || "Switched to Free plan.",
+          expiresAt: null,
+          invoiceId: result?.payment?.invoice_id || "",
+          paid: false,
+        });
+      } catch (err) {
+        setError(
+          err?.response?.data?.error ||
+            "Could not switch to Free plan right now. Please try again."
+        );
+      } finally {
+        setSelectingId(null);
+      }
+      return;
+    }
+
+    if (typeof window === "undefined" || typeof window.Razorpay !== "function") {
+      setError(
+        "Razorpay Checkout script failed to load. Please check your internet connection or disable ad blockers."
+      );
+      return;
+    }
+
     setSelectingId(plan.id);
     try {
-      const result = await selectPlan(plan.id);
-      if (result?.user) {
-        updateUser(result.user);
-      }
-      setConfirmation({
-        message: result?.message || `Updated to ${plan.name} plan.`,
-        expiresAt: formatExpiry(result?.user?.plan_expires_at),
-        demoMode: Boolean(result?.demo_mode),
+      const order = await createOrder(plan.id);
+
+      const options = {
+        key: order.key_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: "ENJOY Birthday Reminder",
+        description: `${plan.name} Plan — 1 Year`,
+        order_id: order.order_id,
+        theme: { color: "#e5392d" },
+        prefill: {
+          name: user.username || "",
+          email: user.email || "",
+        },
+        modal: {
+          ondismiss: () => {
+            setSelectingId(null);
+            setError("Checkout was cancelled before payment completed.");
+          },
+        },
+        handler: async (response) => {
+          try {
+            const verified = await verifyPayment({
+              plan_id: plan.id,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            if (verified?.user) {
+              updateUser(verified.user);
+            }
+            setError("");
+            navigate("/billing", {
+              state: {
+                upgradedPlan: plan.name,
+                upgradeMessage:
+                  verified?.message ||
+                  `Upgraded to ${plan.name} — Valid for 1 year!`,
+                invoice: verified?.invoice || null,
+              },
+            });
+          } catch (verifyErr) {
+            setError(
+              verifyErr?.response?.data?.error ||
+                "Payment received, but verification failed. Please contact support."
+            );
+          } finally {
+            setSelectingId(null);
+          }
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.on("payment.failed", (resp) => {
+        setSelectingId(null);
+        setError(
+          resp?.error?.description || "Payment failed. Please try again."
+        );
       });
+      rzp.open();
     } catch (err) {
-      const msg =
-        err?.response?.data?.error ||
-        "Could not update your plan right now. Please try again.";
-      setError(msg);
-    } finally {
       setSelectingId(null);
+      setError(
+        err?.response?.data?.error ||
+          "Could not start Razorpay checkout right now. Please try again."
+      );
     }
   };
 
@@ -230,19 +320,28 @@ function PricingSection({ standalone = false }) {
                   {confirmation.expiresAt
                     ? `Active until ${confirmation.expiresAt}. `
                     : "You can upgrade again anytime. "}
-                  {confirmation.demoMode &&
-                    "Demo mode active — Razorpay/Stripe checkout will connect here."}
+                  {confirmation.invoiceId && `Invoice: ${confirmation.invoiceId}.`}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setConfirmation(null)}
-              className="self-start sm:self-center rounded-full border border-[#0A0A0A]/20 px-3.5 py-1 text-[11.5px] font-bold text-[#0A0A0A] cursor-pointer hover:border-[#0A0A0A] transition-colors"
-            >
-              Dismiss
-            </button>
+            <div className="self-start sm:self-center flex items-center gap-2">
+              <Link
+                to="/billing"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0A0A0A] px-4 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.04em] text-white hover:bg-[#e5392d] transition-colors whitespace-nowrap"
+              >
+                <span>My Billing</span>
+                <span aria-hidden="true">&rarr;</span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => setConfirmation(null)}
+                className="rounded-full border border-[#0A0A0A]/20 px-3.5 py-1.5 text-[11.5px] font-bold text-[#0A0A0A] cursor-pointer hover:border-[#0A0A0A] transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
@@ -325,13 +424,21 @@ function PricingSection({ standalone = false }) {
                   </p>
 
                   {/* Price */}
-                  <div className="mt-6 flex items-baseline gap-1.5 pb-6 border-b border-[#0A0A0A]/10">
-                    <span className="font-display text-[52px] leading-none text-[#0A0A0A]">
-                      ${plan.price_usd}
-                    </span>
-                    <span className="text-[14px] font-bold text-[#666666]">
-                      / {plan.billing_period}
-                    </span>
+                  <div className="mt-6 pb-6 border-b border-[#0A0A0A]/10">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-display text-[52px] leading-none text-[#0A0A0A]">
+                        ${plan.price_usd}
+                      </span>
+                      <span className="text-[14px] font-bold text-[#666666]">
+                        / {plan.billing_period}
+                      </span>
+                    </div>
+                    {plan.amount_inr_paise > 0 && (
+                      <p className="mt-1.5 text-[11.5px] font-semibold text-[#6E665F]">
+                        Charged ₹{Math.round(plan.amount_inr_paise / 100)} via
+                        Razorpay (UPI / Card)
+                      </p>
+                    )}
                   </div>
 
                   {/* Feature List */}
@@ -387,7 +494,8 @@ function PricingSection({ standalone = false }) {
 
         {/* Bottom Billing Note */}
         <p className="mt-10 text-center text-[13px] font-medium text-[#666666]">
-          All plans are billed once per year in USD. Cancel or change anytime.
+          All plans are billed once per year. USD prices are charged in INR via
+          Razorpay (UPI / Card / Netbanking).
         </p>
       </div>
     </section>

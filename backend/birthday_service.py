@@ -3,7 +3,7 @@
 import calendar
 from datetime import date
 import re
-from auth_service import enforce_plan_expiration
+from auth_service import enforce_plan_expiration, format_utc_iso
 from config import Config
 from database import get_db_connection
 
@@ -58,8 +58,10 @@ def serialize_birthday(row, ref_date=None):
         "recipient_email": row["recipient_email"] or "",
         "recipient_whatsapp": row["recipient_whatsapp"] or "",
         "last_sent_year": row["last_sent_year"],
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"] if "updated_at" in keys else row["created_at"],
+        "created_at": format_utc_iso(row["created_at"]),
+        "updated_at": format_utc_iso(
+            row["updated_at"] if "updated_at" in keys else row["created_at"]
+        ),
     }
 
 
@@ -79,7 +81,7 @@ def _validate_birthday_payload(data):
     relationship = str(data.get("relationship") or "Best Friend").strip() or "Best Friend"
     message = str(data.get("message") or "").strip()
     timing = str(data.get("timing") or "on_day").strip()
-    repeat_yearly = 1 if data.get("repeat_yearly", True) else 0
+    repeat_yearly = bool(data.get("repeat_yearly", True))
     channel = str(data.get("channel") or "email").strip().lower()
     recipient_email = str(data.get("recipient_email") or "").strip().lower()
     raw_whatsapp = str(data.get("recipient_whatsapp") or "").strip()
@@ -216,7 +218,7 @@ def create_birthday(user_id, data):
                 "max_birthdays": max_birthdays,
             }, 403
 
-        cursor = conn.execute(
+        new_id = conn.insert_returning_id(
             """
             INSERT INTO birthdays (
                 user_id, friend_name, birth_month, birth_day,
@@ -242,7 +244,7 @@ def create_birthday(user_id, data):
         )
         conn.commit()
         created_row = conn.execute(
-            "SELECT * FROM birthdays WHERE id = ?", (cursor.lastrowid,)
+            "SELECT * FROM birthdays WHERE id = ?", (new_id,)
         ).fetchone()
     finally:
         conn.close()

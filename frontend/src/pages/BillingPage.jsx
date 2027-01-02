@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
 import ReceiptModal from "../components/ReceiptModal.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -35,10 +35,35 @@ function formatBillingDate(rawDate) {
 
 function BillingPage() {
   const { user, initializing } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [billing, setBilling] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selectedInvoice, setSelectedInvoice] = useState(null);
+  const [isUpgradePrompt, setIsUpgradePrompt] = useState(false);
+  const [upgradeBanner, setUpgradeBanner] = useState(null);
+
+  // Capture fresh post-upgrade invoice state once, show banner & prompt to print/skip
+  useEffect(() => {
+    const state = location.state;
+    if (!state?.invoice && !state?.upgradeMessage) return;
+
+    setUpgradeBanner({
+      message: state.upgradeMessage || "Your plan has been upgraded!",
+      invoiceId: state.invoice?.invoice_id || "",
+    });
+    if (state.invoice) {
+      setSelectedInvoice(state.invoice);
+      setIsUpgradePrompt(true);
+    }
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate]);
+
+  const handleCloseInvoiceModal = () => {
+    setSelectedInvoice(null);
+    setIsUpgradePrompt(false);
+  };
 
   const fetchBilling = useCallback(async () => {
     if (!user) return;
@@ -198,6 +223,47 @@ function BillingPage() {
             Yearly plan status, birthday reminder slots, and printable invoices.
           </p>
         </header>
+
+        {/* Post-Upgrade Confirmation Banner */}
+        {upgradeBanner && (
+          <div
+            role="status"
+            className="rounded-2xl bg-[#0A0A0A] px-5 py-4 text-white shadow-[0_14px_30px_rgba(10,10,10,0.12)] flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3">
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F91001] text-white">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+              </span>
+              <div>
+                <p className="text-[14px] font-extrabold">{upgradeBanner.message}</p>
+                {upgradeBanner.invoiceId && (
+                  <p className="text-[12px] font-medium text-white/70">
+                    Invoice {upgradeBanner.invoiceId} saved below — print it anytime.
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUpgradeBanner(null)}
+              className="rounded-full border border-white/25 px-3.5 py-1 text-[11px] font-bold text-white/85 cursor-pointer hover:border-white hover:text-white transition-colors"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Inline Error Banner */}
         {error && (
@@ -462,7 +528,10 @@ function BillingPage() {
                         <td className="py-4 text-right whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setSelectedInvoice(item)}
+                            onClick={() => {
+                              setIsUpgradePrompt(false);
+                              setSelectedInvoice(item);
+                            }}
                             className="inline-flex items-center gap-1.5 rounded-full bg-[#0A0A0A] px-4 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.04em] text-white cursor-pointer hover:bg-[#F91001] transition-colors"
                           >
                             <svg
@@ -495,11 +564,12 @@ function BillingPage() {
 
       <ReceiptModal
         isOpen={Boolean(selectedInvoice)}
-        onClose={() => setSelectedInvoice(null)}
+        onClose={handleCloseInvoiceModal}
         reminder={selectedInvoice}
         user={user}
         mode="invoice"
         billingAccount={billingAccount}
+        showSkip={isUpgradePrompt}
       />
     </div>
   );

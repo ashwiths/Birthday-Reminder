@@ -1,7 +1,14 @@
-"""Plan definitions, demo/stub plan upgrade logic, and billing history."""
+"""Plan definitions, Razorpay order/verification flow, and billing history."""
 
 from datetime import datetime, timezone
-from auth_service import build_plan_expiry_iso, enforce_plan_expiration, serialize_user
+import razorpay
+from auth_service import (
+    _get_used_birthdays_count,
+    build_plan_expiry_iso,
+    enforce_plan_expiration,
+    format_utc_iso,
+    serialize_user,
+)
 from config import Config
 from database import get_db_connection
 
@@ -17,6 +24,7 @@ PLANS = [
         "id": "free",
         "name": "Free",
         "price_usd": 0,
+        "amount_inr_paise": 0,
         "currency": "USD",
         "billing_period": "year",
         "max_birthdays": _FREE_LIMIT,
@@ -32,6 +40,7 @@ PLANS = [
         "id": "basic",
         "name": "Basic",
         "price_usd": 1,
+        "amount_inr_paise": 8500,  # ₹85
         "currency": "USD",
         "billing_period": "year",
         "max_birthdays": 10,
@@ -48,6 +57,7 @@ PLANS = [
         "id": "unlimited",
         "name": "Unlimited",
         "price_usd": 3,
+        "amount_inr_paise": 25500,  # ₹255
         "currency": "USD",
         "billing_period": "year",
         "max_birthdays": -1,
@@ -70,6 +80,15 @@ def get_plans():
     return list(PLANS)
 
 
+def _get_razorpay_client():
+    """Initialize Razorpay SDK client from config keys, or return 503 JSON error tuple."""
+    key_id = (Config.RAZORPAY_KEY_ID or "").strip()
+    key_secret = (Config.RAZORPAY_KEY_SECRET or "").strip()
+    if not key_id or not key_secret:
+        return None, ({"error": "Razorpay keys not configured"}, 503)
+    return razorpay.Client(auth=(key_id, key_secret)), None
+
+
 def _generate_invoice_id(conn):
     """Generate a sequential invoice ID such as INV-2027-0001."""
     year = datetime.now(timezone.utc).year
@@ -87,6 +106,7 @@ def _generate_invoice_id(conn):
 
 def _serialize_payment(row):
     """Serialize a payments SQLite row into a JSON-safe dict."""
+    keys = row.keys()
     return {
         "id": row["id"],
         "invoice_id": row["invoice_id"],
@@ -94,34 +114,206 @@ def _serialize_payment(row):
         "plan_name": row["plan_name"],
         "amount_usd": float(row["amount_usd"] or 0),
         "currency": row["currency"] or "USD",
-        "payment_method": row["payment_method"] or "Demo / Test",
+        "payment_method": row["payment_method"] or "Razorpay (UPI/Card)",
         "status": row["status"] or "PAID",
-        "period_start": row["period_start"],
-        "period_end": row["period_end"],
-        "created_at": row["created_at"],
+        "period_start": format_utc_iso(row["period_start"]),
+        "period_end": format_utc_iso(row["period_end"]),
+        "razorpay_order_id": row["razorpay_order_id"] if "razorpay_order_id" in keys else "",
+        "razorpay_payment_id": row["razorpay_payment_id"] if "razorpay_payment_id" in keys else "",
+        "created_at": format_utc_iso(row["created_at"]),
     }
 
 
-def upgrade_user_plan(user_id, plan_id):
-    """Demo/stub helper to switch a user's plan and record a payment invoice.
+def create_razorpay_order(user_id, plan_id):
+    """Create a Razorpay INR order for a paid yearly plan."""
+    normalized = (plan_id or "").strip().lower()
+    plan = PLANS_BY_ID.get(normalized)
+    if not plan or normalized == "free":
+        return {"error": "Select a valid paid plan ('basic' or 'unlimited')."}, 400
 
-    Replace with verified Razorpay/Stripe webhook or signature checks before production.
-    Returns (response_dict, status_code).
-    """
+    client, client_err = _get_razorpay_client()
+    if client_err:
+        return client_err
+
+    conn = get_db_connection()
+    try:
+        user_row = conn.execute(
+            "SELECT id FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if not user_row:
+            return {"error": "User not found."}, 404
+    finally:
+        conn.close()
+
+    amount_paise = int(plan["amount_inr_paise"])
+    receipt_ref = f"rcpt_{user_id}_{normalized}_{int(datetime.now(timezone.utc).timestamp())}"
+
+    try:
+        order = client.order.create(
+            {
+                "amount": amount_paise,
+                "currency": "INR",
+                "receipt": receipt_ref[:40],
+                "notes": {"user_id": str(user_id), "plan_id": normalized},
+            }
+        )
+    except Exception as exc:
+        return {"error": f"Failed to create Razorpay order: {exc}"}, 502
+
+    return {
+        "key_id": (Config.RAZORPAY_KEY_ID or "").strip(),
+        "order_id": order["id"],
+        "amount": order["amount"],
+        "currency": order["currency"],
+        "plan": plan,
+    }, 200
+
+
+def verify_and_activate_plan(
+    user_id,
+    plan_id,
+    razorpay_order_id,
+    razorpay_payment_id,
+    razorpay_signature,
+):
+    """Verify Razorpay HMAC-SHA256 signature, upgrade user plan, and record invoice."""
+    normalized = (plan_id or "").strip().lower()
+    plan = PLANS_BY_ID.get(normalized)
+    if not plan or normalized == "free":
+        return {"ok": False, "error": "Invalid paid plan selected."}, 400
+
+    order_id = (razorpay_order_id or "").strip()
+    payment_id = (razorpay_payment_id or "").strip()
+    signature = (razorpay_signature or "").strip()
+    if not order_id or not payment_id or not signature:
+        return {"ok": False, "error": "Missing Razorpay payment verification fields."}, 400
+
+    client, client_err = _get_razorpay_client()
+    if client_err:
+        err_body, err_code = client_err
+        return {"ok": False, **err_body}, err_code
+
+    try:
+        client.utility.verify_payment_signature(
+            {
+                "razorpay_order_id": order_id,
+                "razorpay_payment_id": payment_id,
+                "razorpay_signature": signature,
+            }
+        )
+    except razorpay.errors.SignatureVerificationError:
+        return {
+            "ok": False,
+            "error": "Invalid payment signature. Verification failed.",
+        }, 400
+
+    # Verify order metadata matches this user and plan amount to prevent plan tampering
+    try:
+        order_info = client.order.fetch(order_id)
+        notes = order_info.get("notes") or {}
+        if str(order_info.get("amount")) != str(plan["amount_inr_paise"]):
+            return {"ok": False, "error": "Order amount does not match selected plan."}, 400
+        if notes.get("user_id") and str(notes.get("user_id")) != str(user_id):
+            return {"ok": False, "error": "Order does not belong to this account."}, 403
+        if notes.get("plan_id") and str(notes.get("plan_id")) != normalized:
+            return {"ok": False, "error": "Order plan does not match requested plan."}, 400
+    except Exception:
+        # Proceed only if fetch fails transiently? Reject cleanly so tampering can't pass
+        return {"ok": False, "error": "Unable to verify order details with Razorpay."}, 502
+
+    period_start = build_plan_expiry_iso(0)
+    period_end = build_plan_expiry_iso(365)
+    plan_name = f"{plan['name']} Plan"
+    amount_usd = float(plan["price_usd"])
+
+    conn = get_db_connection()
+    try:
+        user_row = conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if not user_row:
+            return {"ok": False, "error": "User not found."}, 404
+
+        # Guard against replay / duplicate invoice for the same Razorpay payment ID
+        existing = conn.execute(
+            "SELECT * FROM payments WHERE razorpay_payment_id = ?", (payment_id,)
+        ).fetchone()
+        if existing:
+            if int(existing["user_id"]) != int(user_id):
+                return {"ok": False, "error": "Payment ID already assigned to another user."}, 409
+            used_birthdays = _get_used_birthdays_count(conn, user_id)
+            return {
+                "ok": True,
+                "message": f"Payment already verified for {existing['plan_name']}!",
+                "user": serialize_user(user_row, used_birthdays),
+                "invoice": _serialize_payment(existing),
+            }, 200
+
+        conn.execute(
+            """
+            UPDATE users
+            SET plan = ?, max_birthdays = ?, is_paid = TRUE, plan_expires_at = ?
+            WHERE id = ?
+            """,
+            (normalized, plan["max_birthdays"], period_end, user_id),
+        )
+
+        invoice_id = _generate_invoice_id(conn)
+        new_payment_id = conn.insert_returning_id(
+            """
+            INSERT INTO payments (
+                user_id, invoice_id, plan_id, plan_name, amount_usd,
+                currency, payment_method, status, period_start, period_end,
+                razorpay_order_id, razorpay_payment_id, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'USD', 'Razorpay (UPI/Card)', 'PAID', ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                invoice_id,
+                normalized,
+                plan_name,
+                amount_usd,
+                period_start,
+                period_end,
+                order_id,
+                payment_id,
+                period_start,
+            ),
+        )
+        conn.commit()
+
+        updated_row = conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        payment_row = conn.execute(
+            "SELECT * FROM payments WHERE id = ?", (new_payment_id,)
+        ).fetchone()
+        used_birthdays = _get_used_birthdays_count(conn, user_id)
+    finally:
+        conn.close()
+
+    return {
+        "ok": True,
+        "message": f"Upgraded to {plan['name']} — Valid for 1 year!",
+        "user": serialize_user(updated_row, used_birthdays),
+        "invoice": _serialize_payment(payment_row),
+    }, 200
+
+
+def upgrade_user_plan(user_id, plan_id):
+    """Switch a user to the Free tier (paid plans must go through Razorpay verification)."""
     normalized = (plan_id or "").strip().lower()
     plan = PLANS_BY_ID.get(normalized)
     if not plan:
         return {"error": "Invalid plan selected."}, 400
+    if normalized != "free":
+        return {
+            "error": "Paid plans require Razorpay Checkout via /api/payment/create-order."
+        }, 400
 
-    is_paid = 0 if normalized == "free" else 1
-    max_birthdays = plan["max_birthdays"]
     period_start = build_plan_expiry_iso(0)
     period_end = build_plan_expiry_iso(365)
-    user_expires_at = None if normalized == "free" else period_end
-    payment_method = "Free Tier" if normalized == "free" else "Demo / Test"
-    plan_name = f"{plan['name']} Plan"
-    amount_usd = float(plan["price_usd"])
-    currency = plan.get("currency", "USD")
 
     conn = get_db_connection()
     try:
@@ -134,33 +326,23 @@ def upgrade_user_plan(user_id, plan_id):
         conn.execute(
             """
             UPDATE users
-            SET plan = ?, max_birthdays = ?, is_paid = ?, plan_expires_at = ?
+            SET plan = 'free', max_birthdays = ?, is_paid = FALSE, plan_expires_at = NULL
             WHERE id = ?
             """,
-            (normalized, max_birthdays, is_paid, user_expires_at, user_id),
+            (plan["max_birthdays"], user_id),
         )
 
         invoice_id = _generate_invoice_id(conn)
-        cursor = conn.execute(
+        new_payment_id = conn.insert_returning_id(
             """
             INSERT INTO payments (
                 user_id, invoice_id, plan_id, plan_name, amount_usd,
-                currency, payment_method, status, period_start, period_end, created_at
+                currency, payment_method, status, period_start, period_end,
+                razorpay_order_id, razorpay_payment_id, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, ?)
+            VALUES (?, ?, 'free', 'Free Plan', 0, 'USD', 'Free Tier', 'PAID', ?, ?, '', '', ?)
             """,
-            (
-                user_id,
-                invoice_id,
-                normalized,
-                plan_name,
-                amount_usd,
-                currency,
-                payment_method,
-                period_start,
-                period_end,
-                period_start,
-            ),
+            (user_id, invoice_id, period_start, period_end, period_start),
         )
         conn.commit()
 
@@ -168,23 +350,17 @@ def upgrade_user_plan(user_id, plan_id):
             "SELECT * FROM users WHERE id = ?", (user_id,)
         ).fetchone()
         payment_row = conn.execute(
-            "SELECT * FROM payments WHERE id = ?", (cursor.lastrowid,)
+            "SELECT * FROM payments WHERE id = ?", (new_payment_id,)
         ).fetchone()
+        used_birthdays = _get_used_birthdays_count(conn, user_id)
     finally:
         conn.close()
 
-    message = (
-        "Switched to Free plan."
-        if normalized == "free"
-        else f"Upgraded to {plan['name']} — Valid for 1 year!"
-    )
-
     return {
-        "message": message,
+        "message": "Switched to Free plan.",
         "plan": plan,
-        "user": serialize_user(updated_row),
+        "user": serialize_user(updated_row, used_birthdays),
         "payment": _serialize_payment(payment_row),
-        "demo_mode": True,
     }, 200
 
 
@@ -199,9 +375,7 @@ def get_billing_summary(user_id):
             return {"error": "User not found."}, 404
 
         user_row = enforce_plan_expiration(conn, user_row)
-        used_birthdays = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM birthdays WHERE user_id = ?", (user_id,)
-        ).fetchone()["cnt"]
+        used_birthdays = _get_used_birthdays_count(conn, user_id)
 
         payment_rows = conn.execute(
             """
@@ -222,7 +396,7 @@ def get_billing_summary(user_id):
     default_method = (
         history[0]["payment_method"]
         if history
-        else ("Free Tier" if plan_id == "free" else "Demo / Test Mode")
+        else ("Free Tier" if plan_id == "free" else "Razorpay (UPI/Card)")
     )
 
     return {
