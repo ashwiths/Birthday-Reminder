@@ -2,7 +2,7 @@
 
 import sqlite3
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from config import Config
 
 try:
@@ -20,11 +20,29 @@ DB_INTEGRITY_ERRORS = (
 
 
 def _normalize_postgres_url(raw_url):
-    """Normalize `postgres://` prefix to `postgresql://` for psycopg2."""
+    """Normalize `postgres://` prefix, strip `channel_binding`, and keep `sslmode=require`."""
     url = (raw_url or "").strip()
+    if not url:
+        return ""
     if url.startswith("postgres://"):
         url = f"postgresql://{url[len('postgres://'):]}"
-    return url
+    if not url.startswith("postgresql://"):
+        return url
+
+    parts = urlsplit(url)
+    query_pairs = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() != "channel_binding"
+    ]
+    is_local = parts.hostname in ("localhost", "127.0.0.1")
+    has_sslmode = any(k.lower() == "sslmode" for k, _ in query_pairs)
+    if not has_sslmode and not is_local:
+        query_pairs.append(("sslmode", "require"))
+
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(query_pairs), parts.fragment)
+    )
 
 
 def is_postgres():
@@ -154,12 +172,7 @@ def get_db_connection():
                 "DATABASE_URL is set to PostgreSQL, but psycopg2-binary is not installed."
             )
         pg_url = _normalize_postgres_url(Config.DATABASE_URL)
-        parsed = urlparse(pg_url)
-        is_local = parsed.hostname in ("localhost", "127.0.0.1")
-        connect_kwargs = {}
-        if "sslmode=" not in pg_url and not is_local:
-            connect_kwargs["sslmode"] = "require"
-        raw_conn = psycopg2.connect(pg_url, **connect_kwargs)
+        raw_conn = psycopg2.connect(pg_url, connect_timeout=10)
         return _DualConnection(raw_conn, "postgres")
 
     db_path = Path(Config.DATABASE_PATH)

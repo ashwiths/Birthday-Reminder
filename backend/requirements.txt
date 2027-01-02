@@ -1,9 +1,10 @@
-flask
+Flask
 flask-cors
-apscheduler
-python-dotenv
-razorpay
 PyJWT
+python-dotenv
+APScheduler
 google-auth
 requests
+razorpay
 psycopg2-binary
+gunicorn
