@@ -82,7 +82,7 @@ def handle_unexpected_error(exc):
 @app.route("/")
 def index():
     """Root API status endpoint."""
-    return jsonify({"app": "Birthday Reminder API", "status": "ok"})
+    return jsonify({"ok": True, "service": "ENJOY Birthday Reminder API", "status": "ok"})
 
 
 @app.route("/api/health")

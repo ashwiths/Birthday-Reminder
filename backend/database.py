@@ -1,5 +1,6 @@
 """Dual-mode database layer: PostgreSQL (when DATABASE_URL is set) or local SQLite."""
 
+import os
 import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -174,6 +175,12 @@ def get_db_connection():
         pg_url = _normalize_postgres_url(Config.DATABASE_URL)
         raw_conn = psycopg2.connect(pg_url, connect_timeout=10)
         return _DualConnection(raw_conn, "postgres")
+
+    if os.environ.get("VERCEL") == "1" or os.environ.get("VERCEL_ENV"):
+        raise RuntimeError(
+            "DATABASE_URL (or POSTGRES_URL) is not set in Vercel Environment Variables. "
+            "SQLite cannot persist on Vercel's read-only /var/task filesystem."
+        )
 
     db_path = Path(Config.DATABASE_PATH)
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -508,7 +515,7 @@ def get_db_health():
             )
         return {
             "connected": True,
-            "engine": conn.dialect,
+            "engine": "postgresql" if conn.dialect == "postgres" else "sqlite",
             "tables": tables,
         }
     finally:

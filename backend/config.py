@@ -26,8 +26,14 @@ class Config:
         "yes",
     )
 
-    # Database (PostgreSQL via DATABASE_URL on Vercel/prod, SQLite locally)
-    DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+    # Database (PostgreSQL via DATABASE_URL / Vercel Neon POSTGRES_URL, SQLite locally)
+    DATABASE_URL = (
+        os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or os.getenv("POSTGRES_URL_NON_POOLING")
+        or os.getenv("NEON_DATABASE_URL")
+        or ""
+    ).strip().strip('"').strip("'")
     _db_path = Path(os.getenv("DATABASE_PATH", "instance/birthday.db"))
     DATABASE_PATH = str(_db_path if _db_path.is_absolute() else BASE_DIR / _db_path)
 
